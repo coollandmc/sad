@@ -1,0 +1,1555 @@
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Dynmap Player History Viewer</title>
+    <style>
+        :root {
+            --bg: #0f1724;
+            --card: #0b1220;
+            --muted: #9aa7bd;
+            --accent: #56b6f9;
+            --accent-2: #7ef6c9;
+            --glass: rgba(255, 255, 255, 0.02);
+            color-scheme: dark;
+        }
+
+        *, *::before, *::after { box-sizing: border-box; }
+
+        html,
+        body {
+            height: 100%;
+            margin: 0;
+            background: linear-gradient(180deg, #071025, #071827);
+            font-family: Inter, ui-sans-serif, system-ui, Segoe UI, Roboto, "Helvetica Neue", Arial;
+        }
+
+        .app {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+        }
+
+        aside.panel {
+            position: absolute;
+            left: 14px;
+            top: 14px;
+            width: 600px;
+            height: calc(100% - 28px);
+            z-index: 100;
+            display: flex;
+            flex-direction: column;
+            overflow-y: auto;
+            overflow-x: hidden;
+        }
+
+        main.map-wrap {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            border-radius: 0;
+            z-index: 1;
+        }
+
+        .panel {
+            background: var(--card);
+            border-radius: 10px;
+            padding: 12px;
+            box-shadow: 0 6px 18px rgba(2, 6, 23, .6);
+            overflow: visible;
+            max-width: 100%;
+        }
+
+        * {
+            scrollbar-width: thin;
+            scrollbar-color: rgba(255,255,255,0.12) transparent;
+        }
+        *::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        *::-webkit-scrollbar-thumb {
+            background: rgba(255,255,255,0.12);
+            border-radius: 8px;
+        }
+        *::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        header {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+            margin-bottom: 8px;
+        }
+
+        h1 {
+            font-size: 16px;
+            margin: 0;
+            color: white;
+        }
+
+        .controls {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .row {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+        }
+
+        input[type="file"] {
+            display: none;
+        }
+
+        .btn {
+            background: linear-gradient(180deg, var(--accent), #2b9fdc);
+            border-radius: 8px;
+            padding: 8px 10px;
+            color: white;
+            border: 0;
+            cursor: pointer;
+        }
+
+        .btn.secondary {
+            background: transparent;
+            border: 1px solid rgba(255, 255, 255, 0.06);
+        }
+
+        .small {
+            font-size: 13px;
+            color: var(--muted);
+        }
+
+        label.small {
+            font-size: 12px;
+            color: var(--muted);
+            display: block;
+            margin-bottom: 6px;
+        }
+
+        .searchbox {
+            display: flex;
+            gap: 8px;
+        }
+
+        .searchbox input {
+            flex: 1;
+            padding: 8px;
+            border-radius: 8px;
+            border: 1px solid rgba(255, 255, 255, 0.04);
+            background: var(--glass);
+            color: white;
+        }
+
+        .info {
+            font-size: 12px;
+            color: var(--muted);
+            margin-top: 6px;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            color: #e6eef8;
+            table-layout: fixed;
+        }
+
+        th,
+        td {
+            padding: 6px 8px;
+            text-align: left;
+            font-size: 13px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+            overflow-wrap: anywhere;
+        }
+
+        th {
+            cursor: pointer;
+            color: var(--muted);
+            font-weight: 600;
+        }
+
+        .table-wrap {
+            max-height: 46vh;
+            overflow: auto;
+            border-radius: 6px;
+        }
+
+        .map-wrap {
+            position: relative;
+            height: 100%;
+            border-radius: 10px;
+            overflow: hidden;
+            background: #08141c;
+        }
+
+        canvas#map {
+            width: 100%;
+            height: 100%;
+            display: block;
+            cursor: grab;
+            position: relative;
+            z-index: 1;
+            background: transparent;
+        }
+
+        .legend {
+            position: absolute;
+            right: 10px;
+            top: 10px;
+            background: rgba(2, 6, 23, 0.6);
+            padding: 8px;
+            border-radius: 8px;
+            color: var(--muted);
+            font-size: 13px;
+        }
+
+        .player-row {
+            display: flex;
+            justify-content: space-between;
+            gap: 8px;
+            align-items: center;
+        }
+
+        .player-row .name {
+            font-weight: 600;
+        }
+
+        .player-row .rank {
+            font-size: 12px;
+            color: var(--muted);
+        }
+
+        .online-dot {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #0f0;
+            margin-right: 6px;
+            vertical-align: middle;
+        }
+
+        .offline-dot {
+            background: #777;
+        }
+
+        .controls-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+        }
+
+        .footer {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+            margin-top: 8px;
+        }
+
+        .tooltip {
+            position: absolute;
+            padding: 6px 8px;
+            background: rgba(3, 6, 15, 0.9);
+            color: white;
+            border-radius: 6px;
+            font-size: 13px;
+            pointer-events: none;
+            transform: translate(-50%, -140%);
+        }
+
+        .small-muted {
+            color: var(--muted);
+            font-size: 12px;
+        }
+
+        .player-highlight {
+            background: linear-gradient(90deg, rgba(86, 182, 249, 0.1), rgba(126, 246, 201, 0.04));
+        }
+
+        .file-list {
+            max-height: 8vh;
+            overflow: auto;
+            border-radius: 6px;
+            padding: 6px;
+            background: rgba(255, 255, 255, 0.02);
+            overflow-wrap: anywhere;
+        }
+
+        .link {
+            color: var(--accent);
+            text-decoration: underline;
+            cursor: pointer;
+        }
+
+        .slider-row {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+        }
+
+        .btn.tiny {
+            padding: 6px 8px;
+            font-size: 13px;
+        }
+
+        .export {
+            margin-top: 8px;
+        }
+        
+    </style>
+</head>
+
+<body>
+    <div class="app">
+        <aside class="panel" style="display:flex;flex-direction:column;">
+            <header>
+                <div style="flex:1">
+                    <h1>Dynmap Player Viewer</h1>
+                    <div class="small">Load processed_dynmap player JSON files & explore histories</div>
+                </div>
+                <div>
+                    <button id="compressBtn" class="btn tiny">Compress & Clean</button>
+                    <button id="helpBtn" class="btn tiny">Help</button>
+                </div>
+            </header>
+            <div class="controls">
+                <div class="panel" style="margin-bottom:8px;">
+                    <div class="small" style="margin-bottom:6px">Compression date range</div>
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:end;">
+                        <div>
+                            <label class="small">Start date</label>
+                            <input id="compStart" type="date" style="width:100%" />
+                        </div>
+                        <div>
+                            <label class="small">End date (optional)</label>
+                            <input id="compEnd" type="date" style="width:100%" />
+                        </div>
+                    </div>
+                    <div class="small-muted" style="margin-top:6px">If end date is empty, it defaults to today. Range must be logical.</div>
+                </div>
+                <div>
+                    <label class="small">Load JSON files (drag & drop multiple files here or use file picker)</label>
+                    <div id="dropzone" style="border:2px dashed rgba(255,255,255,0.03);padding:10px;border-radius:8px;background:rgba(255,255,255,0.01)">
+                        <div style="display:flex;gap:8px;">
+                            <button id="pickFiles" class="btn tiny">Select files</button>
+                            <input id="fileInput" type="file" multiple accept=".json" />
+                            <button id="tryServer" class="btn tiny secondary">Try server /processed_dynmap/ (list.json)</button>
+                            <label class="small" style="display:flex;align-items:center;gap:6px;margin:0"><input id="autoRefreshToggle" type="checkbox" /> Auto-refresh server list</label>
+                        </div>
+                        <div class="file-list small-muted" id="fileList">No files loaded</div>
+                    </div>
+                    <div class="info">Filenames should be like <code>players_random_2025-12-11_19-47-49.json</code> or contain an epoch number.</div>
+                </div>
+                <div class="controls-grid" style="margin-top:8px;">
+                    <div>
+                        <label class="small">Search player</label>
+                        <div class="searchbox"><input id="search" placeholder="Search by name..." /></div>
+                    </div>
+                    <div>
+                        <label class="small">Filter</label>
+                        <div style="display:flex;gap:8px;">
+                            <button id="filterOnline" class="btn tiny secondary">Currently online</button>
+                            <button id="clearFilters" class="btn tiny secondary">Clear</button>
+                        </div>
+                    </div>
+                </div>
+                <div>
+                    <label class="small">Max age (hours) — up to 72</label>
+                    <div class="slider-row">
+                        <input id="hoursRange" type="range" min="1" max="72" value="24" />
+                        <div class="small-muted" id="hoursLabel">24h</div>
+                    </div>
+                </div>
+                <div>
+                    <label class="small">Decimation target per-player (approx)</label>
+                    <input id="decimateTarget" type="number" min="50" max="2000" value="400" style="width:100%" />
+                </div>
+                <div class="footer">
+                    <div class="small-muted">Players: <span id="playerCount">0</span></div>
+                    <div style="flex:1"></div>
+                    <button id="refreshBtn" class="btn tiny">Refresh view</button>
+                </div>
+            </div>
+            
+            <div style="margin-top:10px;" class="panel" id="tablePanel">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                    <div class="small-muted">Players</div>
+                    <div><button id="exportAll" class="btn tiny">Export all CSV</button></div>
+                </div>
+                <div class="table-wrap">
+                    <table id="playersTable" aria-label="players">
+                        <thead>
+                            <tr>
+                                <th data-sort="player">Player</th>
+                                <th data-sort="rank">Rank</th>
+                                <th data-sort="lastSeen">Last seen</th>
+                                <th data-sort="x">X</th>
+                                <th data-sort="z">Z</th>
+                                <th data-sort="count">Points</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </div>
+        </aside>
+        <main class="map-wrap">
+            <div class="legend">
+                <div style="font-weight:700;color:white;margin-bottom:6px">Map</div>
+                <div class="small-muted">Zoom: <span id="zoomLabel">1.0x</span></div>
+                <div class="small-muted">Pan: drag • Zoom: wheel</div>
+                <div style="margin-top:6px"><button id="fitBtn" class="btn tiny secondary">Fit all</button> <button id="clearSel" class="btn tiny secondary">Clear selection</button></div>
+            </div>
+            <canvas id="map" width="1200" height="800"></canvas>
+            <div id="tooltip" class="tooltip" style="display:none"></div>
+        </main>
+    </div>
+    <script>
+        /* Dynmap Player History Viewer (single-file)
+         - Drop JSONs or request /processed_dynmap/list.json (server must return filenames)
+         - Parses filenames for timestamps (epoch or YYYY-MM-DD_HH-MM-SS)
+         - Uses filename timestamp (not originalTimestamp in objects)
+         - Merges, dedups per player, supports filtering & decimation
+        */
+
+        /* ----------------------------- Utilities ------------------------------*/
+        const $ = sel => document.querySelector(sel);
+        const $$ = sel => Array.from(document.querySelectorAll(sel));
+        const humanAgo = ts => {
+            if (!ts) return 'never';
+            const s = Math.floor((Date.now() - ts) / 1000);
+            if (s < 60) return s + 's';
+            if (s < 3600) return Math.floor(s / 60) + 'm';
+            if (s < 86400) return Math.floor(s / 3600) + 'h';
+            return Math.floor(s / 86400) + 'd';
+        };
+        const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+        const COMPRESS_ENDPOINT = window.COMPRESS_ENDPOINT || 'http://localhost:3000/compress-now';
+        const SESSION_KEY = 'sigma_session_id';
+        function getSessionId(){
+            let id = localStorage.getItem(SESSION_KEY);
+            if (!id) { id = Math.random().toString(16).slice(2) + Date.now().toString(16); localStorage.setItem(SESSION_KEY, id); }
+            return id;
+        }
+        const UI_LOG_KEY = 'sigma_ui_log';
+        let uiLogBuffer = [];
+        function uiLog(msg, extra, level='info') {
+            const entry = { ts: new Date().toISOString(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', sessionId: getSessionId(), level, msg: String(msg), ctx: extra||null };
+            try {
+                const arr = JSON.parse(localStorage.getItem(UI_LOG_KEY) || '[]');
+                arr.push(entry);
+                localStorage.setItem(UI_LOG_KEY, JSON.stringify(arr.slice(-500)));
+            } catch {}
+            uiLogBuffer.push(entry);
+            if (uiLogBuffer.length > 1000) uiLogBuffer = uiLogBuffer.slice(-1000);
+            try { console.log('[UI]', level, msg, extra||''); } catch {}
+        }
+        async function flushUiLogs(){
+            if (!uiLogBuffer.length) return;
+            const payload = uiLogBuffer.slice();
+            uiLogBuffer = [];
+            const endpoints = resolveCompressEndpoints().map(u=>u.replace('/compress-now','/client-log'));
+            for (const ep of endpoints) {
+                try {
+                    const r = await fetch(ep, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+                    if (r.ok) return;
+                } catch {}
+            }
+        }
+        setInterval(flushUiLogs, 15000);
+        window.addEventListener('beforeunload', ()=>{ try { navigator.sendBeacon(resolveCompressEndpoints()[0].replace('/compress-now','/client-log'), JSON.stringify(uiLogBuffer)); } catch {} });
+        window.addEventListener('error', (e)=> uiLog('onerror', { message: e.message, filename: e.filename, lineno: e.lineno }, 'error'));
+        window.addEventListener('unhandledrejection', (e)=> uiLog('unhandledrejection', { reason: String(e.reason) }, 'error'));
+        async function fetchWithRetry(url, opts, retries, delayMs) {
+            let lastErr = null;
+            let attempt = 0;
+            const max = Math.max(1, retries);
+            while (attempt < max) {
+                try {
+                    const ctrl = new AbortController();
+                    const to = setTimeout(() => ctrl.abort(), 15000);
+                    const r = await fetch(url, Object.assign({}, opts || {}, { signal: ctrl.signal }));
+                    clearTimeout(to);
+                    if (r && r.ok) return r;
+                    lastErr = new Error('HTTP ' + (r && r.status));
+                } catch (e) {
+                    lastErr = e;
+                }
+                const wait = Math.min(10000, (delayMs || 300) * Math.pow(2, attempt));
+                await new Promise(res => setTimeout(res, wait));
+                attempt++;
+            }
+            throw lastErr || new Error('Request failed');
+        }
+        function resolveCompressEndpoints() {
+            const out = [];
+            const loc = window.location || {};
+            if (window.COMPRESS_ENDPOINT) out.push(String(window.COMPRESS_ENDPOINT));
+            if (loc.origin) out.push(loc.origin + '/compress-now');
+            out.push('/compress-now');
+            out.push('http://localhost:3000/compress-now');
+            out.push('http://127.0.0.1:3000/compress-now');
+            out.push('https://localhost:3000/compress-now');
+            out.push('https://127.0.0.1:3000/compress-now');
+            return Array.from(new Set(out));
+        }
+
+        const MAP_TPL = 'https://map.ccnetmc.com/nationsmap/#world;flat;{x},64,{z};{zoom}';
+        const CAM_LEVEL_BREAKS = [0.07, 0.10, 0.16, 0.26, 0.42, 0.68, 1.10];
+        function camZoomToLevel(z) {
+            for (let i = 0; i < CAM_LEVEL_BREAKS.length; i++) if (z <= CAM_LEVEL_BREAKS[i]) return i;
+            return 7;
+        }
+        function resolveZoomUrl(idx, x, z) {
+            const zoomNum = (idx + 1);
+            let u = MAP_TPL;
+            u = u.replace(/\{x\}/g, String(Math.round(x || 0)));
+            u = u.replace(/\{z\}/g, String(Math.round(z || 0)));
+            u = u.replace(/\{zoom\}/g, String(zoomNum));
+            return u;
+        }
+        function updateIframeFromCam() { /* no-op when using world map image */ }
+
+        /* ----------------------------- App state ------------------------------*/
+        let filesMeta = []; // [{name, dateMs, source, dataArray}]
+        let players = new Map(); // player -> {rank, points: [{x,z,ts}], lastSeenMs}
+        let visiblePlayers = []; // sorted array for table
+        let selectedPlayer = null;
+        let currentMaxHours = parseInt($('#hoursRange').value, 10);
+        let decimateTarget = parseInt($('#decimateTarget').value, 10);
+        let worldMapImg = null;
+        const mapImg = new Image();
+        const DEFAULT_MARKERS = [
+            { name: 'Beograd', x: 2565, z: -5387 },
+            { name: 'Thexan', x: 512, z: -5656 },
+            { name: 'Lartace', x: 4996, z: -5368 },
+            { name: 'Crimea', x: 4096, z: -5432 },
+            { name: 'Alsban', x: 4164, z: -5044 }
+        ];
+        let staticMarkers = DEFAULT_MARKERS.slice();
+        (async function(){
+            try {
+                const r = await fetch('/markers.json');
+                if (r.ok) {
+                    const data = await r.json();
+                    const arr = Array.isArray(data) ? data : [];
+                    staticMarkers = arr.map(m => ({ name: String(m.name||''), x: Number(m.x)||0, z: Number(m.z)||0 })).filter(m => m.name);
+                    if (!staticMarkers.length) staticMarkers = DEFAULT_MARKERS.slice();
+                }
+            } catch {}
+        })();
+
+        /* ----------------------------- File loading ------------------------------*/
+        $('#pickFiles').addEventListener('click', () => $('#fileInput').click());
+        $('#pickFiles').addEventListener('click', () => uiLog('click_pickFiles'));
+
+        $('#fileInput').addEventListener('change', async (ev) => {
+            const fl = Array.from(ev.target.files);
+            if (!fl.length) return;
+            await loadLocalFiles(fl);
+        });
+
+        async function loadLocalFiles(fileList) {
+            for (const f of fileList) {
+                try {
+                    const txt = await f.text();
+                    const js = JSON.parse(txt);
+                    const dateMs = parseTimestampFromFilename(f.name);
+                    filesMeta.push({
+                        name: f.name,
+                        dateMs,
+                        source: 'local',
+                        data: js
+                    });
+                } catch (e) {
+                    console.warn('skip file', f.name, e);
+                }
+            }
+            renderFileList();
+            rebuildPlayers();
+        }
+
+        $('#dropzone').addEventListener('dragover', e => {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'copy';
+            uiLog('dragover_dropzone');
+        });
+
+        $('#dropzone').addEventListener('drop', async (e) => {
+            e.preventDefault();
+            const fl = Array.from(e.dataTransfer.files || []);
+            await loadLocalFiles(fl);
+        });
+
+        let autoRefreshTimer = null;
+        function setServerAutoRefresh(on) {
+            if (on) {
+                if (autoRefreshTimer) return;
+                autoRefreshTimer = setInterval(fetchServerFiles, 60 * 1000);
+            } else {
+                if (autoRefreshTimer) { clearInterval(autoRefreshTimer); autoRefreshTimer = null; }
+            }
+        }
+        const autoRefreshToggle = document.getElementById('autoRefreshToggle');
+        if (autoRefreshToggle) autoRefreshToggle.addEventListener('change', () => setServerAutoRefresh(autoRefreshToggle.checked));
+
+        async function fetchServerFiles() {
+    try {
+        const r = await fetch("processed_dynmap/index.json", { cache: "no-store" });
+        if (!r.ok) {
+            uiLog("index.json not found on server");
+            return;
+        }
+        const data = await r.json();
+        if (!data || !Array.isArray(data.files)) {
+            uiLog("index.json missing 'files' array");
+            return;
+        }
+        const fileList = data.files;
+        uiLog("Server file list loaded", { count: fileList.length });
+        let added = 0;
+        for (const file of fileList) {
+            try {
+                if (filesMeta.some(f => f.name === file)) continue;
+                const fr = await fetch(`processed_dynmap/${file}`, { cache: "no-store" });
+                if (!fr.ok) {
+                    uiLog("Failed to fetch file", file);
+                    continue;
+                }
+                const js = await fr.json();
+                const dateMs = parseTimestampFromFilename(file);
+                filesMeta.push({ name: file, dateMs, source: "server", data: js });
+                added++;
+            } catch (err) {
+                uiLog("Error loading file", { file, error: err && err.message || String(err) });
+            }
+        }
+        if (added > 0) {
+            try { renderFileList(); } catch (e) { uiLog('renderFileList failed', e && e.message || e); }
+            try { rebuildPlayers(); } catch (e) { uiLog('rebuildPlayers failed', e && e.message || e); }
+        }
+    } catch (e) {
+        uiLog("fetchServerFiles() failed", e && e.message || e);
+    }
+}
+        $('#tryServer').addEventListener('click', () => { uiLog('click_tryServer'); fetchServerFiles(); });
+        // run once on load to auto-scan if available
+        fetchServerFiles().catch(() => {});
+
+        /* ----------------------------- Parse timestamp from filename 
+           Supports:
+           - an epoch number present in name (e.g. players_1765478862827_2025-12-11_19-47-49.json)
+           - or a YYYY-MM-DD_HH-MM-SS suffix
+        ------------------------------*/
+        function parseTimestampFromFilename(name) {
+            if (!name) return Date.now();
+            // try epoch number of 13 digits
+            const epochMatch = name.match(/(1[5-9]\d{11}|\d{13})/);
+            if (epochMatch) {
+                const ms = parseInt(epochMatch[0], 10);
+                if (!isNaN(ms) && ms > 1000000000000) return ms;
+            }
+            // try date like 2025-12-11_19-47-49
+            const dateMatch = name.match(/(\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})/);
+            if (dateMatch) {
+                const s = dateMatch[1].replace('_', ' ').replace(/-/g, (m, i) => i === 4 || i === 7 ? '-' : ':');
+                // better parse manually:
+                const parts = dateMatch[1].split('_');
+                const d = parts[0].split('-').map(n => parseInt(n, 10));
+                const t = parts[1].split('-').map(n => parseInt(n, 10));
+                const dt = new Date(d[0], d[1] - 1, d[2], t[0], t[1], t[2]);
+                if (!isNaN(dt)) return dt.getTime();
+            }
+            // fallback: try ISO
+            const iso = name.match(/\d{4}-\d{2}-\d{2}/);
+            if (iso) {
+                const dt = new Date(iso[0]);
+                if (!isNaN(dt)) return dt.getTime();
+            }
+            return Date.now();
+        }
+
+        /* ----------------------------- Render file list UI ------------------------------*/
+        function renderFileList() {
+            const el = $('#fileList');
+            if (!filesMeta.length) {
+                el.textContent = 'No files loaded';
+                return;
+            }
+            el.innerHTML = filesMeta.map(f => `<div style="display:flex;justify-content:space-between"><div style="font-size:13px">${escapeHtml(f.name)}</div><div class="small-muted">${new Date(f.dateMs).toLocaleString()}</div></div>`).join('');
+        }
+
+        /* ----------------------------- Rebuild players map from loaded files
+           Uses filename time as timestamp for each entry
+        ------------------------------*/
+        let didInitialFit = false;
+        function rebuildPlayers() {
+            players = new Map();
+            for (const file of filesMeta) {
+                const ts = file.dateMs || Date.now();
+                const arr = Array.isArray(file.data) ? file.data : (Array.isArray(file.data && file.data.data) ? file.data.data : []);
+                if (!Array.isArray(arr)) continue;
+                for (const entry of arr) {
+                    if (!entry || !entry.player) continue;
+                    const name = String(entry.player);
+                    const rank = entry.rank || '';
+                    const x = Number(entry.x) || 0;
+                    const z = Number(entry.z) || 0;
+                    const p = players.get(name) || {
+                        rank,
+                        points: [],
+                        lastSeen: 0
+                    };
+                    p.rank = p.rank || rank;
+                    p.points.push({
+                        x,
+                        z,
+                        ts
+                    });
+                    if (!p.lastSeen || ts > p.lastSeen) p.lastSeen = ts;
+                    players.set(name, p);
+                }
+            }
+            // sort players into array
+            visiblePlayers = Array.from(players.entries()).map(([name, p]) => ({
+                name,
+                rank: p.rank,
+                lastSeen: p.lastSeen,
+                count: p.points.length,
+                x: p.points[p.points.length - 1]?.x,
+                z: p.points[p.points.length - 1]?.z
+            }));
+            $('#playerCount').textContent = visiblePlayers.length;
+            renderPlayersTable();
+            if (visiblePlayers.length > 0 && !didInitialFit) {
+                let minx = Infinity, minz = Infinity, maxx = -Infinity, maxz = -Infinity;
+                for (const p of visiblePlayers) {
+                    if (p.x !== undefined && p.z !== undefined) {
+                        minx = Math.min(minx, p.x);
+                        maxx = Math.max(maxx, p.x);
+                        minz = Math.min(minz, p.z);
+                        maxz = Math.max(maxz, p.z);
+                    }
+                }
+                if (isFinite(minx)) {
+                    const centerX = (minx + maxx) / 2 - 150;
+                    const centerZ = (minz + maxz) / 2;
+                    cam.x = centerX;
+                    cam.y = centerZ;
+                    const worldW = maxx - minx || 1;
+                    const worldH = maxz - minz || 1;
+                    const zoomX = canvas.width / (worldW * 1.2);
+                    const zoomY = canvas.height / (worldH * 1.2);
+                    cam.zoom = clamp(Math.min(zoomX, zoomY), 0.05, 6);
+                }
+                didInitialFit = true;
+            }
+            drawMap();
+            updateIframeFromCam();
+        }
+
+        /* ----------------------------- Table UI ------------------------------*/
+        let currentSort = {
+            key: 'lastSeen',
+            dir: -1
+        };
+
+        function renderPlayersTable() {
+            const tbody = $('#playersTable tbody');
+            if (!tbody) { uiLog('playersTable tbody missing'); return; }
+            
+            // Save scroll position
+            const tableWrap = document.querySelector('.table-wrap');
+            const savedScroll = tableWrap ? tableWrap.scrollTop : 0;
+
+            const q = $('#search').value.trim().toLowerCase();
+            const maxAgeMs = currentMaxHours * 3600 * 1000;
+            const now = Date.now();
+            const onlineCut = now - 3600 * 1000; // 1 hour
+            const filterOnline = $('#filterOnline').classList.contains('active');
+            let arr = visiblePlayers.slice();
+            if (q) {
+                arr = arr.filter(p => p.name.toLowerCase().includes(q));
+            }
+            if (filterOnline) {
+                arr = arr.filter(p => {
+                    const pl = players.get(p.name);
+                    return pl && pl.lastSeen >= onlineCut;
+                });
+            }
+            // also apply max-age: if player's lastSeen older than maxAge, hide them
+            arr = arr.filter(p => (now - p.lastSeen) <= maxAgeMs);
+            // sorting
+            arr.sort((a, b) => {
+                let v = 0;
+                if (currentSort.key === 'player') v = a.name.localeCompare(b.name);
+                if (currentSort.key === 'rank') v = (a.rank || '').localeCompare(b.rank || '');
+                if (currentSort.key === 'lastSeen') v = (a.lastSeen || 0) - (b.lastSeen || 0);
+                if (currentSort.key === 'x') v = (a.x || 0) - (b.x || 0);
+                if (currentSort.key === 'z') v = (a.z || 0) - (b.z || 0);
+                if (currentSort.key === 'count') v = (a.count || 0) - (b.count || 0);
+                return currentSort.dir * v;
+            });
+            let html = '';
+            try {
+                html = arr.map(p => {
+                    const online = players.get(p.name).lastSeen >= (Date.now() - 3600 * 1000);
+                    return `<tr data-player="${escapeHtml(p.name)}" class="${selectedPlayer===p.name?'player-highlight':''}"> 
+                        <td><span style="margin-right:8px" class="${online?'online-dot':'offline-dot'}"></span><strong>${escapeHtml(p.name)}</strong><div class="rank small-muted">${escapeHtml(p.rank||'')}</div></td> 
+                        <td>${escapeHtml(p.rank||'')}</td> 
+                        <td>${new Date(p.lastSeen).toLocaleString()}<div class="small-muted">${humanAgo(p.lastSeen)} ago</div></td> 
+                        <td>${p.x||0}</td> 
+                        <td>${p.z||0}</td> 
+                        <td>${p.count||0}</td> 
+                        <td><button class="btn tiny showBtn" data-player="${escapeHtml(p.name)}">View</button></td> 
+                        </tr>`;
+                }).join('');
+            } catch (e) { uiLog('renderPlayersTable map failed', e && e.message || e); html=''; }
+            tbody.innerHTML = html;
+            
+            // Restore scroll position
+            if (tableWrap) tableWrap.scrollTop = savedScroll;
+
+            // attach view handlers
+            Array.from(document.getElementsByClassName('showBtn')).forEach(btn => {
+                btn.onclick = (e) => {
+                    const name = btn.dataset.player;
+                    selectPlayer(name);
+                }
+            });
+        }
+
+        /* table sort clicks */
+        $$('#playersTable th').forEach(th => {
+            th.addEventListener('click', () => {
+                const key = th.dataset.sort || 'player';
+                if (currentSort.key === key) currentSort.dir *= -1;
+                else {
+                    currentSort.key = key;
+                    currentSort.dir = -1;
+                }
+                renderPlayersTable();
+            });
+        });
+
+        /* filters */
+        $('#filterOnline').addEventListener('click', () => {
+            $('#filterOnline').classList.toggle('active');
+            if ($('#filterOnline').classList.contains('active')) {
+                $('#filterOnline').classList.add('btn');
+                $('#filterOnline').classList.remove('secondary');
+            } else {
+                $('#filterOnline').classList.remove('btn');
+                $('#filterOnline').classList.add('secondary');
+            }
+            renderPlayersTable();
+        });
+
+        $('#clearFilters').addEventListener('click', () => {
+            $('#search').value = '';
+            $('#filterOnline').classList.remove('active');
+            renderPlayersTable();
+        });
+
+        $('#search').addEventListener('input', () => renderPlayersTable());
+
+        $('#hoursRange').addEventListener('input', (e) => {
+            currentMaxHours = parseInt(e.target.value, 10);
+            $('#hoursLabel').textContent = currentMaxHours + 'h';
+            renderPlayersTable();
+            drawMap();
+        });
+
+        $('#decimateTarget').addEventListener('input', (e) => {
+            decimateTarget = parseInt(e.target.value, 10) || 400;
+            drawMap();
+        });
+
+        /* ----------------------------- Player selection & decimation ------------------------------*/
+        function selectPlayer(name) {
+            selectedPlayer = name;
+            renderPlayersTable();
+            const pts = getDecimatedPoints(name);
+            if (pts.length) {
+                let minx = Infinity, minz = Infinity, maxx = -Infinity, maxz = -Infinity;
+                for (const pt of pts) {
+                    minx = Math.min(minx, pt.x);
+                    maxx = Math.max(maxx, pt.x);
+                    minz = Math.min(minz, pt.z);
+                    maxz = Math.max(maxz, pt.z);
+                }
+                const centerX = (minx + maxx) / 2;
+                const centerZ = (minz + maxz) / 2;
+                cam.x = centerX;
+                cam.y = centerZ;
+                const worldW = maxx - minx || 1;
+                const worldH = maxz - minz || 1;
+                const zoomX = canvas.width / (worldW * 1.2);
+                const zoomY = canvas.height / (worldH * 1.2);
+                cam.zoom = clamp(Math.min(zoomX, zoomY), 0.05, 6);
+            }
+            drawMap();
+            updateIframeFromCam();
+            const btn = document.createElement('button');
+            btn.textContent = 'Export CSV';
+            btn.className = 'btn tiny export';
+            btn.onclick = () => exportPlayerCSV(name);
+            const legend = document.querySelector('.legend');
+            const existing = legend.querySelector('.export');
+            if (existing) existing.remove();
+            btn.style.marginTop = '6px';
+            legend.appendChild(btn);
+            // map modal removed
+        }
+
+        /* decimation strategy:
+           - keep points newer than maxAge
+           - if count <= target return all
+           - else: bucket the time range into N buckets = target and pick one point per bucket (first)
+        */
+        function getDecimatedPoints(name) {
+            const p = players.get(name);
+            if (!p) return [];
+            const now = Date.now();
+            const maxAgeMs = currentMaxHours * 3600 * 1000;
+            const cutoff = now - maxAgeMs;
+            let pts = p.points.filter(pt => pt.ts >= cutoff).slice().sort((a, b) => a.ts - b.ts);
+            if (!pts.length) return [];
+            if (pts.length <= decimateTarget) return pts;
+            const start = pts[0].ts;
+            const end = pts[pts.length - 1].ts;
+            const total = pts.length;
+            const buckets = decimateTarget;
+            const bucketMs = Math.max(1, Math.floor((end - start) / buckets));
+            const sampled = [];
+            let bucketStart = start;
+            let i = 0;
+            for (let b = 0; b < buckets && i < pts.length; b++) {
+                const bucketEnd = bucketStart + bucketMs;
+                // choose the first point in this bucket
+                while (i < pts.length && pts[i].ts < bucketEnd) {
+                    sampled.push(pts[i]);
+                    i++;
+                    break;
+                }
+                bucketStart = bucketEnd;
+            }
+            // if still fewer than target and some points left, append spaced points
+            if (sampled.length < Math.min(decimateTarget, total)) {
+                // fill from remaining evenly
+                const remaining = pts.slice(i);
+                const needed = Math.min(decimateTarget - sampled.length, remaining.length);
+                if (needed > 0) {
+                    const step = Math.max(1, Math.floor(remaining.length / needed));
+                    for (let k = 0; k < remaining.length && sampled.length < decimateTarget; k += step) sampled.push(remaining[k]);
+                }
+            }
+            return sampled;
+        }
+
+        /* ----------------------------- Export CSV ------------------------------*/
+        function exportPlayerCSV(name) {
+            const points = getDecimatedPoints(name);
+            if (!points.length) {
+                alert('No points in selected time window');
+                return;
+            }
+            const rows = ['player,rank,x,z,ts_iso,ts_ms'];
+            const p = players.get(name);
+            for (const pt of points) rows.push(`${name},${p.rank||''},${pt.x},${pt.z},${new Date(pt.ts).toISOString()},${pt.ts}`);
+            const blob = new Blob([rows.join('\n')], {
+                type: 'text/csv'
+            });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${name}_history.csv`;
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+
+        $('#exportAll').addEventListener('click', () => {
+            // produce one CSV with all decimated histories concatenated
+            const rows = ['player,rank,x,z,ts_iso,ts_ms'];
+            for (const [name, p] of players) {
+                const pts = getDecimatedPoints(name);
+                for (const pt of pts) rows.push(`${name},${p.rank||''},${pt.x},${pt.z},${new Date(pt.ts).toISOString()},${pt.ts}`);
+            }
+            const blob = new Blob([rows.join('\n')], {
+                type: 'text/csv'
+            });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `all_players_history.csv`;
+            a.click();
+            URL.revokeObjectURL(url);
+        });
+
+        /* ----------------------------- Map canvas drawing ------------------------------*/
+        const canvas = $('#map');
+        const ctx = canvas.getContext('2d');
+        let cam = {
+            x: 0,
+            y: 0,
+            zoom: 0.06
+        };
+        let dragging = false,
+            lastMouse = null;
+        let mapBounds = null;
+        const HALO_RADIUS = 50;
+        const MARKER_COLOR = '#ffd166';
+        const HALO_FILL = 'rgba(255,209,102,0.22)';
+        const HALO_STROKE = 'rgba(255,209,102,0.12)';
+        let selectedMarker = null;
+        function computeHaloRadius(z) {
+            if (z <= 0.05) return 10;
+            const zz = Math.min(z, 1);
+            const r = 10 + (zz - 0.05) * (20 / 0.95);
+            return Math.max(10, Math.min(30, r));
+        }
+        const legendSelEl = (function(){
+            const legend = document.querySelector('.legend');
+            if (!legend) return null;
+            let el = document.getElementById('selectionInfo');
+            if (!el) {
+                el = document.createElement('div');
+                el.id = 'selectionInfo';
+                el.className = 'small-muted';
+                legend.appendChild(el);
+            }
+            return el;
+        })();
+        function updateSelectionInfo(name, x, z) {
+            if (!legendSelEl) return;
+            legendSelEl.textContent = name ? (name + ' (' + Math.round(x) + ', ' + Math.round(z) + ')') : '';
+        }
+
+        function worldToScreen(x, z) {
+            const sx = (x - cam.x) * cam.zoom + canvas.width / 2;
+            const sy = (z - cam.y) * cam.zoom + canvas.height / 2;
+            return [sx, sy];
+        }
+
+        function screenToWorld(sx, sy) {
+            const x = (sx - canvas.width / 2) / cam.zoom + cam.x;
+            const z = (sy - canvas.height / 2) / cam.zoom + cam.y;
+            return [x, z];
+        }
+
+        function drawMap() {
+            // clear
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.strokeStyle = 'rgba(255,255,255,0.03)';
+            ctx.lineWidth = 1;
+            // draw axis lines every 2048 blocks (scaled)
+            const step = 2048;
+            const center = worldToScreen(0, 0);
+            // draw grid world lines
+            const range = 3;
+            for (let gx = -4; gx <= 4; gx++) {
+                for (let gz = -4; gz <= 4; gz++) {
+                    // no-op (placeholder if you later want tile background)
+                }
+            }
+            // draw players (current pos)
+            const now = Date.now();
+            const cutoff = now - currentMaxHours * 3600 * 1000;
+            // Color palette
+            const palette = [
+                '#56b6f9', '#7ef6c9', '#e06c75', '#c678dd', '#98c379', '#e5c07b', '#61afef', '#ff9e64'
+            ];
+            let idx = 0;
+            for (const [name, p] of players) {
+                // skip players with no points in window
+                const pts = p.points.filter(pt => pt.ts >= cutoff);
+                if (!pts.length) continue;
+                // last point
+                const last = pts[pts.length - 1];
+                const col = palette[idx % palette.length];
+                idx++;
+                const [sx, sy] = worldToScreen(last.x, last.z);
+                // draw shadow
+                ctx.beginPath();
+                ctx.fillStyle = 'rgba(0,0,0,0.4)';
+                ctx.arc(sx + 1, sy + 1, 6, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.beginPath();
+                ctx.fillStyle = col;
+                ctx.arc(sx, sy, 5, 0, Math.PI * 2);
+                ctx.fill();
+                // name label small
+                ctx.font = '12px Inter, Arial';
+                ctx.fillStyle = 'rgba(255,255,255,0.85)';
+                ctx.fillText(name, sx + 8, sy - 8);
+            }
+            // selected player's path
+            if (selectedPlayer) {
+                const pts = getDecimatedPoints(selectedPlayer);
+                if (pts.length) {
+                    ctx.lineWidth = 3;
+                    ctx.strokeStyle = '#56b6f9';
+                    ctx.beginPath();
+                    for (let i = 0; i < pts.length; i++) {
+                        const [sx, sy] = worldToScreen(pts[i].x, pts[i].z);
+                        if (i === 0) ctx.moveTo(sx, sy);
+                        else ctx.lineTo(sx, sy);
+                    }
+                    ctx.stroke();
+                    // draw last point emphasized
+                    const last = pts[pts.length - 1];
+                    const [sx, sy] = worldToScreen(last.x, last.z);
+                    ctx.fillStyle = '#7ef6c9';
+                    ctx.beginPath();
+                    ctx.arc(sx, sy, 7, 0, Math.PI * 2);
+                    ctx.fill();
+                    // show detail box
+                    const info = players.get(selectedPlayer);
+                    if (info) {
+                        const box = `${selectedPlayer} • ${info.rank||''}\nLast: ${new Date(info.lastSeen).toLocaleString()}`;
+                        // tooltip-like on top-left of canvas
+                        ctx.fillStyle = 'rgba(2,6,23,0.7)';
+                        ctx.fillRect(10, 10, 300, 54);
+                        ctx.fillStyle = '#fff';
+                        ctx.font = '12px Inter';
+                        ctx.fillText(selectedPlayer, 16, 28);
+                        ctx.fillStyle = 'rgba(255,255,255,0.7)';
+                        ctx.font = '11px Inter';
+                        ctx.fillText(info.rank || '', 16, 44);
+                        ctx.fillText('Last: ' + new Date(info.lastSeen).toLocaleString(), 16, 60);
+                    }
+                }
+            }
+            for (const m of staticMarkers) {
+                const [sx, sy] = worldToScreen(m.x, m.z);
+                const haloR = computeHaloRadius(cam.zoom);
+                ctx.beginPath();
+                ctx.arc(sx, sy, haloR, 0, Math.PI * 2);
+                ctx.fillStyle = HALO_FILL;
+                ctx.fill();
+                ctx.lineWidth = 2;
+                ctx.strokeStyle = HALO_STROKE;
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.fillStyle = MARKER_COLOR;
+                ctx.arc(sx, sy, 7, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.font = '13px Inter, Arial';
+                ctx.fillStyle = '#ffffff';
+                ctx.fillText(String(m.name||''), sx + 10, sy - 10);
+            }
+            // zoom label
+            $('#zoomLabel').textContent = cam.zoom.toFixed(2) + 'x';
+        }
+
+        /* canvas interactions */
+        canvas.addEventListener('mousedown', (ev) => {
+            dragging = true;
+            canvas.style.cursor = 'grabbing';
+            lastMouse = {
+                x: ev.clientX,
+                y: ev.clientY
+            };
+        });
+
+        canvas.addEventListener('mousemove', (ev) => {
+            if (!dragging) return;
+            const dx = ev.clientX - lastMouse.x;
+            const dy = ev.clientY - lastMouse.y;
+            // convert to world delta (reverse because dragging map moves camera)
+            cam.x -= dx / cam.zoom;
+            cam.y -= dy / cam.zoom;
+            lastMouse = {
+                x: ev.clientX,
+                y: ev.clientY
+            };
+            drawMap();
+        });
+
+        canvas.addEventListener('mouseup', () => {
+            dragging = false;
+            canvas.style.cursor = 'grab';
+            updateIframeFromCam();
+        });
+
+        canvas.addEventListener('mouseleave', () => {
+            dragging = false;
+            canvas.style.cursor = 'grab';
+        });
+
+        canvas.addEventListener('wheel', (ev) => {
+            ev.preventDefault();
+            const delta = -ev.deltaY * 0.001;
+            const oldZoom = cam.zoom;
+            cam.zoom = clamp(cam.zoom * (1 + delta), 0.05, 6);
+            // zoom towards mouse position
+            const rect = canvas.getBoundingClientRect();
+            const mx = ev.clientX - rect.left,
+                my = ev.clientY - rect.top;
+            const before = screenToWorld(mx, my);
+            const after = screenToWorld(mx, my);
+            // adjust cam.x/cam.y so that point under cursor stays stable
+            cam.x += (before[0] - after[0]);
+            cam.y += (before[1] - after[1]);
+            drawMap();
+            updateIframeFromCam();
+        });
+        canvas.addEventListener('click', (ev) => {
+            const rect = canvas.getBoundingClientRect();
+            const mx = ev.clientX - rect.left;
+            const my = ev.clientY - rect.top;
+            let nearestMarker = null, ndm = Infinity;
+            const haloR = computeHaloRadius(cam.zoom);
+            for (const m of staticMarkers) {
+                const [sx, sy] = worldToScreen(m.x, m.z);
+                const d = Math.hypot(sx - mx, sy - my);
+                if (d < haloR && d < ndm) { ndm = d; nearestMarker = m; }
+            }
+            let nearestPlayer = null, ndp = Infinity, lastPt = null;
+            const now = Date.now();
+            const cutoff = now - currentMaxHours * 3600 * 1000;
+            for (const [name, p] of players) {
+                const pts = p.points.filter(pt => pt.ts >= cutoff);
+                if (!pts.length) continue;
+                const last = pts[pts.length - 1];
+                const [sx, sy] = worldToScreen(last.x, last.z);
+                const d = Math.hypot(sx - mx, sy - my);
+                if (d < 14 && d < ndp) { ndp = d; nearestPlayer = name; lastPt = last; }
+            }
+            if (nearestMarker && (ndm <= ndp || !nearestPlayer)) {
+                selectedMarker = nearestMarker;
+                updateSelectionInfo(nearestMarker.name, nearestMarker.x, nearestMarker.z);
+                drawMap();
+                return;
+            }
+            if (nearestPlayer) {
+                selectPlayer(nearestPlayer);
+                if (lastPt) updateSelectionInfo(nearestPlayer, lastPt.x, lastPt.z);
+                return;
+            }
+            updateSelectionInfo('', 0, 0);
+        });
+
+        /* resize canvas on window */
+        function fitCanvas() {
+            const r = canvas.getBoundingClientRect();
+            canvas.width = Math.max(600, Math.floor(r.width));
+            canvas.height = Math.max(400, Math.floor(r.height));
+            try { drawMap(); } catch (e) { uiLog('drawMap failed after fitCanvas', e && e.message || e); }
+        }
+        window.addEventListener('resize', fitCanvas);
+        fitCanvas();
+
+        /* Fit all: compute bounding box from all visible points and center/zoom to show them */
+        $('#fitBtn').addEventListener('click', () => {
+            let minx = Infinity,
+                minz = Infinity,
+                maxx = -Infinity,
+                maxz = -Infinity;
+            const now = Date.now();
+            const cutoff = now - currentMaxHours * 3600 * 1000;
+            for (const [name, p] of players) {
+                const pts = p.points.filter(pt => pt.ts >= cutoff);
+                if (!pts.length) continue;
+                for (const pt of pts) {
+                    minx = Math.min(minx, pt.x);
+                    maxx = Math.max(maxx, pt.x);
+                    minz = Math.min(minz, pt.z);
+                    maxz = Math.max(maxz, pt.z);
+                }
+            }
+            if (!isFinite(minx)) {
+                alert('No visible points in current time window');
+                return;
+            }
+            const centerX = (minx + maxx) / 2;
+            const centerZ = (minz + maxz) / 2;
+            cam.x = centerX;
+            cam.y = centerZ;
+            // compute zoom so bounding box fits
+            const worldW = maxx - minx || 1;
+            const worldH = maxz - minz || 1;
+            const zoomX = canvas.width / (worldW * 1.2);
+            const zoomY = canvas.height / (worldH * 1.2);
+            cam.zoom = clamp(Math.min(zoomX, zoomY), 0.05, 6);
+            drawMap();
+            updateIframeFromCam();
+        });
+
+        $('#clearSel').addEventListener('click', () => {
+            selectedPlayer = null;
+            renderPlayersTable();
+            drawMap();
+        });
+
+        /* Tooltip simple implementation on hover */
+        canvas.addEventListener('mousemove', (ev) => {
+            const rect = canvas.getBoundingClientRect();
+            const mx = ev.clientX - rect.left,
+                my = ev.clientY - rect.top;
+            // find nearest player within 12 px
+            let nearest = null;
+            let nd = 9999;
+            for (const [name, p] of players) {
+                const pts = p.points.filter(pt => pt.ts >= Date.now() - currentMaxHours * 3600 * 1000);
+                if (!pts.length) continue;
+                const last = pts[pts.length - 1];
+                const [sx, sy] = worldToScreen(last.x, last.z);
+                const d = Math.hypot(sx - mx, sy - my);
+                if (d < 12 && d < nd) {
+                    nd = d;
+                    nearest = {
+                        name,
+                        last
+                    };
+                }
+            }
+            const tip = $('#tooltip');
+            if (nearest) {
+                tip.style.display = 'block';
+                tip.style.left = (ev.clientX) + 'px';
+                tip.style.top = (ev.clientY) + 'px';
+                    tip.innerHTML = `<strong>${escapeHtml(nearest.name)}</strong><div class="small-muted">Last: ${new Date(nearest.last.ts).toLocaleString()}</div>`;
+                } else tip.style.display = 'none';
+        });
+
+        /* ----------------------------- Helpers ------------------------------*/
+        function escapeHtml(s) {
+            return String(s).replace(/[&<>"']/g, (m) => ({
+                '&': '&amp;',
+                '<': '&lt;',
+                '>': '&gt;',
+                '"': '&quot;',
+                "'": '&#39;'
+            }[m]));
+        }
+
+        /* ----------------------------- UI: refresh button ------------------------------*/
+        $('#refreshBtn').addEventListener('click', () => {
+            rebuildPlayers();
+        });
+
+        const compressBtn = document.getElementById('compressBtn');
+        if (compressBtn) compressBtn.addEventListener('click', async () => {
+            compressBtn.disabled = true;
+            const orig = compressBtn.textContent;
+            compressBtn.textContent = 'Running...';
+            const endpoints = resolveCompressEndpoints();
+            const headers = {};
+            if (window.COMPRESS_TOKEN) headers['Authorization'] = 'Bearer ' + String(window.COMPRESS_TOKEN);
+            headers['Content-Type'] = 'application/json';
+            function startOfDayMs(dStr) {
+                if (!dStr) return null;
+                const d = new Date(dStr + 'T00:00:00');
+                if (isNaN(d)) return null;
+                return d.getTime();
+            }
+            function endOfDayMs(dStr) {
+                if (!dStr) return null;
+                const d = new Date(dStr + 'T23:59:59.999');
+                if (isNaN(d)) return null;
+                return d.getTime();
+            }
+            const sEl = document.getElementById('compStart');
+            const eEl = document.getElementById('compEnd');
+            const sVal = sEl ? sEl.value : '';
+            const eVal = eEl ? eEl.value : '';
+            const now = new Date();
+            const todayStr = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+            const startMs = startOfDayMs(sVal);
+            const endMs = endOfDayMs(eVal || todayStr);
+            if (!startMs) {
+                alert('Please select a valid start date');
+                uiLog('compress_validation_failed', { reason:'missing_start' }, 'warning');
+                compressBtn.disabled = false;
+                compressBtn.textContent = orig;
+                return;
+            }
+            if (endMs && endMs < startMs) {
+                alert('End date must be on or after start date');
+                uiLog('compress_validation_failed', { reason:'end_before_start', startMs, endMs }, 'warning');
+                compressBtn.disabled = false;
+                compressBtn.textContent = orig;
+                return;
+            }
+            let lastErr = null;
+            for (const ep of endpoints) {
+                try {
+                    const r = await fetchWithRetry(ep, { method: 'POST', headers, body: JSON.stringify({ startMs, endMs }) }, 4, 400);
+                    const js = await r.json();
+                    if (js && js.ok) {
+                        alert('Compression complete. Output: ' + js.output + '\nDeleted: ' + (js.deleted||[]).join(', '));
+                        console.log('Compression result', js);
+                        uiLog('compress_success', { output: js.output, deleted: (js.deleted||[]).length, elapsedMs: js.elapsedMs }, 'info');
+                        fetchServerFiles().catch(()=>{});
+                        compressBtn.disabled = false;
+                        compressBtn.textContent = orig;
+                        return;
+                    } else {
+                        lastErr = new Error(js && js.error || 'Unknown error');
+                        uiLog('compress_error', { endpoint: ep, error: js && js.error || 'Unknown' }, 'error');
+                    }
+                } catch (e) {
+                    console.warn('Endpoint failed', ep, e && e.message || e);
+                    uiLog('compress_endpoint_failed', { endpoint: ep, error: e && e.message || String(e) }, 'warning');
+                    lastErr = e;
+                }
+            }
+            alert('Compression failed: ' + (lastErr && lastErr.message || lastErr || 'Request failed') + '\nTried: ' + endpoints.join(', '));
+            uiLog('compress_final_failed', { error: lastErr && lastErr.message || String(lastErr), tried: endpoints }, 'error');
+            compressBtn.disabled = false;
+            compressBtn.textContent = orig;
+        });
+
+        // initialize end-date default to today
+        (function initDates(){
+            const eEl = document.getElementById('compEnd');
+            const now = new Date();
+            const todayStr = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+            if (eEl && !eEl.value) eEl.value = todayStr;
+        })();
+
+        /* ----------------------------- Initial demo: load example if user hasn't loaded any files 
+           This is that sample data you provided (keeps UI alive) 
+        ------------------------------*/
+
+        /* ----------------------------- Help dialog ------------------------------*/
+        $('#helpBtn').addEventListener('click', () => {
+            alert('Usage hints: - Drag & drop multiple players_ * .json files(or use the file picker).Filenames containing either a 13 - digit epoch or a date like 2025 - 12 - 11_19 - 47 - 49 will be parsed for timestamp. - The app uses the filename timestamp as the record time for each file.originalTimestamp inside the JSON is ignored. - Use the Max age slider to decide how old logs may be(up to 72 hours). - "Currently online"filter uses last 1 hour of logs. - Click a player row "View"to highlight their path on the map.Use Export CSV to download decimated points. - If you host the files on a webserver, optionally provide / processed_dynmap / list.json containing an array of filenames and the app will fetch them from / processed_dynmap / < filename > .');
+        });
+
+        /* ----------------------------- Map iframe & zoom-levels ------------------------------*/
+        const ZOOM_KEY = 'sigma_zoom_levels_v1';
+        let zoomLevels = [];
+        let selectedZoom = 0;
+
+        const FIXED_ZOOM_COUNT = 8;
+
+        function loadZoomLevels() {
+            try {
+                const raw = localStorage.getItem(ZOOM_KEY);
+                if (raw) zoomLevels = JSON.parse(raw) || [];
+            } catch (e) { zoomLevels = []; }
+            // enforce exactly 8 slots: pad with empty slots or truncate
+            zoomLevels = (zoomLevels || []).slice(0, FIXED_ZOOM_COUNT);
+            for (let i = 0; i < FIXED_ZOOM_COUNT; i++) {
+                if (!zoomLevels[i]) zoomLevels[i] = { name: `zoom${i+1}`, url: '' };
+            }
+            if (selectedZoom >= FIXED_ZOOM_COUNT) selectedZoom = FIXED_ZOOM_COUNT - 1;
+            renderZoomList();
+            saveZoomLevels();
+        }
+
+        function saveZoomLevels() {
+            // always persist exactly 8 entries
+            localStorage.setItem(ZOOM_KEY, JSON.stringify(zoomLevels.slice(0, FIXED_ZOOM_COUNT)));
+            renderZoomList();
+        }
+
+        function renderZoomList() {
+            const el = document.getElementById('zoomList');
+            if (!el) return;
+            el.innerHTML = zoomLevels.map((z, i) => `
+                <div style="display:flex;align-items:center;gap:8px;padding:6px;border-radius:6px;background:${i===selectedZoom? 'rgba(86,182,249,0.06)' : 'transparent'}">
+                    <input type="radio" name="zoomSel" data-idx="${i}" ${i===selectedZoom? 'checked' : ''} />
+                    <div style="flex:1"><strong style="color:#fff">${escapeHtml(z.name||`zoom${i+1}`)}</strong><div class="small-muted" style="font-size:12px">${escapeHtml(z.url||'')}</div></div>
+                    <button data-idx="${i}" class="btn tiny editZoom">Edit</button>
+                    <button data-idx="${i}" class="btn tiny secondary removeZoom">Clear</button>
+                </div>
+            `).join('');
+            Array.from(el.querySelectorAll('input[name=zoomSel]')).forEach(r => r.addEventListener('change', (e) => {
+                selectedZoom = parseInt(e.target.dataset.idx, 10);
+                applySelectedZoomForCurrentPlayer();
+            }));
+            Array.from(el.getElementsByClassName('removeZoom')).forEach(b => b.addEventListener('click', (ev) => {
+                const i = parseInt(ev.target.dataset.idx, 10);
+                // clear slot instead of removing to keep exactly 8 entries
+                zoomLevels[i] = { name: `zoom${i+1}`, url: '' };
+                if (selectedZoom >= zoomLevels.length) selectedZoom = zoomLevels.length - 1;
+                saveZoomLevels();
+            }));
+            Array.from(el.getElementsByClassName('editZoom')).forEach(b => b.addEventListener('click', (ev) => {
+                const i = parseInt(ev.target.dataset.idx, 10);
+                const z = zoomLevels[i];
+                $('#zoomName').value = z.name || '';
+                $('#zoomUrl').value = z.url || '';
+                selectedZoom = i;
+                renderZoomList();
+            }));
+        }
+
+        
+
+        // moved earlier
+
+        function applySelectedZoomForCurrentPlayer() {
+            updateIframeFromCam();
+        }
+
+        // moved earlier
+
+        const addZoomBtnEl = document.getElementById('addZoomBtn');
+        if (addZoomBtnEl) addZoomBtnEl.addEventListener('click', () => {
+            const name = $('#zoomName').value.trim();
+            const url = $('#zoomUrl').value.trim();
+            if (!url) return alert('Enter a URL template');
+            // write into selected slot or first empty slot
+            let idx = selectedZoom != null ? selectedZoom : -1;
+            if (idx < 0 || idx >= FIXED_ZOOM_COUNT) {
+                idx = zoomLevels.findIndex(z => !z.url);
+                if (idx === -1) idx = 0;
+            }
+            zoomLevels[idx] = { name: name || `zoom${idx+1}`, url };
+            selectedZoom = idx;
+            $('#zoomName').value = '';
+            $('#zoomUrl').value = '';
+            saveZoomLevels();
+        });
+
+        const addDefaultZoomEl = document.getElementById('addDefaultZoom');
+        if (addDefaultZoomEl) addDefaultZoomEl.addEventListener('click', () => {
+            // populate 8 sensible defaults (zoom 1..8)
+            zoomLevels = [];
+            for (let i = 1; i <= FIXED_ZOOM_COUNT; i++) {
+                zoomLevels.push({ name: `zoom${i}`, url: `https://map.ccnetmc.com/nationsmap//#world;flat;{x},64,{z};${i}` });
+            }
+            selectedZoom = 0;
+            saveZoomLevels();
+        });
+
+        const prevZoomEl = document.getElementById('prevZoom');
+        if (prevZoomEl) prevZoomEl.addEventListener('click', () => {
+            selectedZoom = (selectedZoom - 1 + FIXED_ZOOM_COUNT) % FIXED_ZOOM_COUNT;
+            renderZoomList();
+            applySelectedZoomForCurrentPlayer();
+        });
+        const nextZoomEl = document.getElementById('nextZoom');
+        if (nextZoomEl) nextZoomEl.addEventListener('click', () => {
+            selectedZoom = (selectedZoom + 1) % FIXED_ZOOM_COUNT;
+            renderZoomList();
+            applySelectedZoomForCurrentPlayer();
+        });
+
+        const applyZoomBtnEl = document.getElementById('applyZoomBtn');
+        if (applyZoomBtnEl) applyZoomBtnEl.addEventListener('click', () => {
+            applySelectedZoomForCurrentPlayer();
+        });
+
+        
+        applySelectedZoomForCurrentPlayer();
+
+
+        /* end of script */
+    </script>
+</body>
+
+</html>

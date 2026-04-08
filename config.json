@@ -1,0 +1,12 @@
+{
+  "last_run": "2026-04-08",
+  "webhooks": [
+    "https://discord.com/api/webhooks/1465462605110972516/aaml06jL4TRqQSdXGDKr34zqrDpNUelo_8HE_rnyeUywfKtTZ2PUXn64lPCtcUJTNGp4"
+  ],
+  "discord_bot_token": "",
+  "upkeep_channel_id": "",
+  "port": 3000,
+  "auto_scrape": true,
+  "max_manual_runs_per_hour": 5,
+  "ping_role_id": "1217466685741731930"
+}

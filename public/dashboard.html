@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Alchak Federation Scraper Dashboard</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 900px; margin: 0 auto; padding: 20px; background: #f0f2f5; color: #333; }
+        .card { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); margin-bottom: 20px; }
+        h1 { color: #2c3e50; }
+        h2 { border-bottom: 2px solid #eee; padding-bottom: 10px; margin-top: 0; }
+        
+        .status-badge { padding: 5px 10px; border-radius: 15px; font-weight: bold; color: white; display: inline-block; }
+        .bg-running { background-color: #f39c12; }
+        .bg-idle { background-color: #27ae60; }
+        .bg-queued { background-color: #3498db; }
+        .bg-cancelling { background-color: #e74c3c; }
+
+        button { padding: 10px 15px; cursor: pointer; background: #007bff; color: white; border: none; border-radius: 4px; transition: background 0.2s; }
+        button:hover { background: #0056b3; }
+        button:disabled { background: #ccc; cursor: not-allowed; }
+        button.stop { background: #dc3545; }
+        button.stop:hover { background: #c82333; }
+
+        pre { background: #333; color: #eee; padding: 10px; overflow: auto; height: 300px; border-radius: 4px; font-size: 13px; }
+        
+        input[type="text"], input[type="password"] { width: 100%; padding: 8px; margin: 5px 0; box-sizing: border-box; border: 1px solid #ddd; border-radius: 4px; }
+        label { font-weight: bold; display: block; margin-top: 10px; }
+        .row { display: flex; justify-content: space-between; align-items: start; }
+        .col { flex: 1; padding-right: 20px; }
+        
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th, td { text-align: left; padding: 8px; border-bottom: 1px solid #ddd; }
+        th { background-color: #f8f9fa; }
+    </style>
+</head>
+<body>
+    <h1>Alchak Scraper Dashboard</h1>
+
+    <!-- STATUS CARD -->
+    <div class="card">
+        <h2>System Status</h2>
+        <div class="row">
+            <div class="col">
+                <p>State: <span id="stateBadge" class="status-badge bg-idle">IDLE</span></p>
+                <p>Queue: <span id="queueLength">0</span> jobs pending</p>
+                <p>Last Successful Run: <span id="lastRun">...</span></p>
+            </div>
+            <div class="col">
+                <div id="currentJobInfo" style="display:none; background: #e8f4fc; padding: 10px; border-radius: 4px;">
+                    <strong>Current Job:</strong><br>
+                    Initiator: <span id="jobInitiator"></span><br>
+                    Duration: <span id="jobDuration">0s</span>
+                </div>
+            </div>
+            <div>
+                <button id="runBtn" onclick="runScraper()">Run Now (Manual)</button>
+                <button id="cancelBtn" class="stop" onclick="cancelJob()" style="display:none;">Cancel Job</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- HISTORY CARD -->
+    <div class="card">
+        <h2>Recent Execution History</h2>
+        <table id="historyTable">
+            <thead>
+                <tr>
+                    <th>Time</th>
+                    <th>Initiator</th>
+                    <th>Duration</th>
+                    <th>Status</th>
+                    <th>Error</th>
+                </tr>
+            </thead>
+            <tbody>
+                <!-- Populated by JS -->
+            </tbody>
+        </table>
+    </div>
+
+    <!-- LOGS CARD -->
+    <div class="card">
+        <h2>System Logs</h2>
+        <pre id="logs"></pre>
+        <button onclick="fetchLogs()">Refresh Logs</button>
+    </div>
+
+    <!-- CONFIG CARD -->
+    <div class="card">
+        <h2>Configuration</h2>
+        <label>Discord Bot Token</label>
+        <input type="password" id="botToken" placeholder="Bot Token">
+        
+        <label>Webhook URLs (comma separated)</label>
+        <input type="text" id="webhooks" placeholder="https://discord.com/api/webhooks/...">
+
+        <label>
+            <input type="checkbox" id="autoScrapeToggle"> Enable Auto Scrape (Daily)
+        </label>
+        
+        <br><br>
+        <button onclick="saveConfig()">Save Configuration</button>
+    </div>
+
+    <script>
+        // --- API INTERACTIONS ---
+
+        async function fetchStatus() {
+            try {
+                const res = await fetch('/api/status');
+                const data = await res.json();
+                updateUI(data);
+            } catch (e) {
+                console.error("Failed to fetch status", e);
+            }
+        }
+
+        async function runScraper() {
+            if (!confirm('Queue a manual scrape job?')) return;
+            
+            document.getElementById('runBtn').disabled = true;
+            document.getElementById('runBtn').textContent = "Requesting...";
+            
+            try {
+                const res = await fetch('/api/run', { 
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ initiator: 'MANUAL' })
+                });
+                const data = await res.json();
+                if (!data.success) alert('Error: ' + data.message);
+                else fetchLogs();
+            } catch (e) {
+                alert('Request failed');
+            }
+            fetchStatus();
+        }
+
+        async function cancelJob() {
+            if (!confirm('Are you sure you want to cancel the running job?')) return;
+            
+            try {
+                const res = await fetch('/api/cancel', { method: 'POST' });
+                const data = await res.json();
+                if (data.success) alert('Cancellation signal sent.');
+                else alert('Error: ' + data.message);
+            } catch (e) {
+                alert('Request failed');
+            }
+            fetchStatus();
+        }
+
+        async function fetchLogs() {
+            const res = await fetch('/api/logs');
+            const data = await res.json();
+            const pre = document.getElementById('logs');
+            pre.textContent = data.logs;
+            pre.scrollTop = pre.scrollHeight;
+        }
+
+        async function loadConfig() {
+            const res = await fetch('/api/config');
+            const data = await res.json();
+            
+            document.getElementById('botToken').value = data.discord_bot_token || "";
+            document.getElementById('webhooks').value = (data.webhooks || []).join(', ');
+            document.getElementById('autoScrapeToggle').checked = data.auto_scrape !== false;
+        }
+
+        async function saveConfig() {
+            const token = document.getElementById('botToken').value.trim();
+            const webhooksStr = document.getElementById('webhooks').value.trim();
+            const webhooks = webhooksStr ? webhooksStr.split(',').map(s => s.trim()) : [];
+            const autoScrape = document.getElementById('autoScrapeToggle').checked;
+
+            const config = {
+                discord_bot_token: token,
+                webhooks: webhooks,
+                auto_scrape: autoScrape
+            };
+
+            await fetch('/api/config', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(config)
+            });
+
+            alert('Configuration saved!');
+            fetchStatus();
+        }
+
+        // --- UI UPDATES ---
+
+        function updateUI(data) {
+            // State Badge
+            const badge = document.getElementById('stateBadge');
+            badge.className = 'status-badge';
+            badge.textContent = data.state;
+            
+            if (data.state === 'RUNNING') badge.classList.add('bg-running');
+            else if (data.state === 'QUEUED') badge.classList.add('bg-queued');
+            else if (data.state === 'CANCELLING') badge.classList.add('bg-cancelling');
+            else badge.classList.add('bg-idle');
+
+            // Queue
+            document.getElementById('queueLength').textContent = data.queue_length;
+            document.getElementById('lastRun').textContent = data.last_run || "Never";
+
+            // Buttons
+            const runBtn = document.getElementById('runBtn');
+            const cancelBtn = document.getElementById('cancelBtn');
+
+            if (data.state === 'RUNNING' || data.state === 'CANCELLING') {
+                runBtn.textContent = "Queue Manual Run";
+                runBtn.disabled = false;
+                cancelBtn.style.display = 'inline-block';
+                if (data.state === 'CANCELLING') cancelBtn.disabled = true;
+                else cancelBtn.disabled = false;
+            } else {
+                runBtn.textContent = "Run Now (Manual)";
+                runBtn.disabled = false;
+                cancelBtn.style.display = 'none';
+            }
+
+            // Current Job
+            const jobInfo = document.getElementById('currentJobInfo');
+            if (data.current_job) {
+                jobInfo.style.display = 'block';
+                document.getElementById('jobInitiator').textContent = data.current_job.initiator;
+                const duration = Math.floor(data.current_job.duration / 1000);
+                document.getElementById('jobDuration').textContent = duration + 's';
+            } else {
+                jobInfo.style.display = 'none';
+            }
+
+            // History
+            const tbody = document.querySelector('#historyTable tbody');
+            tbody.innerHTML = '';
+            if (data.history && data.history.length > 0) {
+                data.history.forEach(item => {
+                    const row = document.createElement('tr');
+                    const date = new Date(item.startTime).toLocaleString();
+                    const dur = (item.duration / 1000).toFixed(1) + 's';
+                    const color = item.status === 'SUCCESS' ? 'green' : 'red';
+                    
+                    row.innerHTML = `
+                        <td>${date}</td>
+                        <td>${item.initiator}</td>
+                        <td>${dur}</td>
+                        <td style="color:${color}; font-weight:bold;">${item.status}</td>
+                        <td>${item.error || '-'}</td>
+                    `;
+                    tbody.appendChild(row);
+                });
+            } else {
+                tbody.innerHTML = '<tr><td colspan="5">No recent history</td></tr>';
+            }
+        }
+
+        // --- INIT ---
+        setInterval(fetchStatus, 1000); // Poll status every second
+        fetchStatus();
+        fetchLogs();
+        loadConfig();
+    </script>
+</body>
+</html>
